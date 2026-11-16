@@ -56,11 +56,13 @@ Everything here is reproducible. Clone the repo, load the data, and run `dbt bui
 
 | Metric | Value |
 |--------|-------|
-| Models | 20 (9 views, 11 tables) |
-| Tests | 121, all passing, zero failures |
-| Total checks (models + tests) | 141 — PASS 141, WARN 0, ERROR 0 |
-| Full `dbt build` wall-clock | **12.22 seconds** |
-| dbt-core / dbt-duckdb | 1.12.0 / 1.11.0 |
+| Models | 21 (9 views, 12 tables) |
+| Tests | 123, all passing, zero failures |
+| Total checks (models + tests) | 144 — PASS 144, WARN 0, ERROR 0 |
+| Full `dbt build` wall-clock | **~12 seconds** |
+| dbt-core / dbt-duckdb | 1.12 / 1.11 |
+
+> The original agentic build produced **20 models and 121 tests**. The 21st model (`metricflow_time_spine`) and two of the tests were added later with the [semantic layer](#semantic-layer) — it's MetricFlow infrastructure, not a mart. The build narrative below describes that original 20-model session; a fresh `dbt build` today runs all 21.
 
 **Models generated vs kept vs rewritten:**
 
@@ -120,7 +122,7 @@ A different dataset or a looser process would surface more. The point of showing
 
 The process only works because the guardrails are real, not decorative.
 
-- **Tests are merge gates.** 121 tests, and the Definition of Done requires zero failures and zero warnings before anything is considered complete. The second rework item existed *because* a warning is treated as a stop condition, not a shrug.
+- **Tests are merge gates.** 123 tests, and the Definition of Done requires zero failures and zero warnings before anything is considered complete. The second rework item existed *because* a warning is treated as a stop condition, not a shrug.
 - **Nothing merges unreviewed.** Every change went through a [pull request](https://github.com/stankidd/olist-dbt-claude/pull/1) reviewed by a human before merge. The agent has no path to `main` on its own.
 - **The spec is the contract.** The agent implements a reviewed spec. It does not get to decide what a metric means or what grain a model is. Requirements are a human input, fixed before the build.
 - **Portable by mandate.** Day arithmetic uses `{{ dbt.datediff(...) }}` and keys use `dbt_utils` macros, so these models compile unchanged on Snowflake or BigQuery. Nothing is locked to DuckDB except the connection.
@@ -141,25 +143,62 @@ That is the honest version of the pitch. Not "AI replaces the data team." Rather
 
 ## Run it yourself
 
+Everything below runs from **inside the `olist-dbt-claude` folder** — the one that contains `dbt_project.yml`. `git clone` creates that folder for you, so `cd` into it before running anything else.
+
+**macOS / Linux (bash):**
+
 ```bash
-# 1. Clone
+# 1. Clone, then move into the repo (run every later step from here)
 git clone https://github.com/stankidd/olist-dbt-claude.git
 cd olist-dbt-claude
 
 # 2. Install
 pip install dbt-core dbt-duckdb duckdb kaggle
 
-# 3. Load the data (needs a free Kaggle API token in ~/.kaggle/kaggle.json)
+# 3. Install the dbt packages (dbt_utils)
+dbt deps
+
+# 4. Load the data (needs a free Kaggle API token in ~/.kaggle/kaggle.json)
 python scripts/load_data.py
 
-# 4. Build everything
+# 5. Build everything
 dbt build --profiles-dir .
 
-# 5. Explore the marts
-dbt show --profiles-dir . --inline "select * from main.mart_sellers limit 10"
+# 6. Explore the marts
+dbt show --profiles-dir . --inline "select * from olist_gold.mart_sellers" --limit 10
 ```
 
-Expected result: 20 models, 121 tests, a clean build in well under a minute.
+**Windows (PowerShell):**
+
+```powershell
+# 1. Clone, then move into the repo (run every later step from here)
+git clone https://github.com/stankidd/olist-dbt-claude.git
+cd olist-dbt-claude
+
+# 2. Install
+python -m pip install dbt-core dbt-duckdb duckdb kaggle
+
+# 3. Install the dbt packages (dbt_utils)
+dbt deps
+
+# 4. Load the data (needs a free Kaggle API token at C:/Users/<you>/.kaggle/kaggle.json)
+python scripts/load_data.py
+
+# 5. Build everything
+dbt build --profiles-dir .
+
+# 6. Explore the marts
+dbt show --profiles-dir . --inline "select * from olist_gold.mart_sellers" --limit 10
+```
+
+Expected result: 21 models, 123 tests, a clean build in well under a minute.
+
+**Troubleshooting**
+
+- **`No dbt_project.yml found`** — you're one directory too high. `git clone` nests the project in an `olist-dbt-claude/` subfolder; `cd olist-dbt-claude` and rerun.
+- **`package(s) ... not found: dbt_utils. Run "dbt deps"`** — you skipped step 3. Run `dbt deps`, then `dbt build`.
+- **`Table with name mart_sellers does not exist`** — the marts live in the `olist_gold` schema (bronze in `olist_bronze`, silver in `olist_silver`). Qualify the name: `olist_gold.mart_sellers`.
+- **`syntax error at or near "limit"`** — `dbt show` adds its own limit, so put the row cap in the `--limit 10` flag rather than inside the inline SQL.
 
 ---
 
@@ -195,7 +234,7 @@ that isn't in it. It never runs model-authored SQL.
 | "What share of customers are repeat buyers?" | `query_metric("repeat_customer_rate")` |
 
 Reconciliation is exact: `query_metric('total_gmv')` through the MCP server
-returns the same number as `SELECT SUM(total_gmv) FROM mart_orders` run
+returns the same number as `SELECT SUM(total_gmv) FROM olist_gold.mart_orders` run
 directly against the mart — the semantic layer adds no drift.
 
 See [`semantic_layer/README.md`](semantic_layer/README.md) for how to run
